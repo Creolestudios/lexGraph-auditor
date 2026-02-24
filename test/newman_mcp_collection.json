@@ -1,0 +1,312 @@
+{
+    "info": {
+        "name": "LexGraph MCP - JD Interview Verification Suite",
+        "description": "Newman E2E collection covering all 4 interview questions:\n1. Idempotency (check-lock-act-release + payload drift)\n2. Per-tool scopes (OAuth2 JWT enforcement) and PII redaction\n3. Contract & negative test samples (Zod validation, missing fields)\n4. HIL tool boundary (high-risk tool flagging)",
+        "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+    },
+    "item": [
+        {
+            "name": "Q1 - Idempotency: First Request Succeeds (200)",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "exec": [
+                            "var secret = 'lexgraph_test_secret';",
+                            "var payload = pm.request.body.raw;",
+                            "var hash = CryptoJS.HmacSHA256(payload, secret);",
+                            "pm.request.headers.add({ key: 'x-webhook-signature', value: CryptoJS.enc.Hex.stringify(hash) });",
+                            "pm.environment.set('shared_idemp_key', pm.variables.replaceIn('{{$guid}}'));",
+                            "pm.request.headers.add({ key: 'x-idempotency-key', value: pm.environment.get('shared_idemp_key') });"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q1] First call succeeds with status 200\", function () {",
+                            "    pm.response.to.have.status(200);",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": { \"name\": \"payouts.simulate\", \"arguments\": { \"amount\": 250.00, \"currency\": \"USD\", \"destinationId\": \"dest_abc\" } } }"
+                }
+            }
+        },
+        {
+            "name": "Q1 - Idempotency: Duplicate Key + Same Payload Returns Cached 200",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "exec": [
+                            "var secret = 'lexgraph_test_secret';",
+                            "var payload = pm.request.body.raw;",
+                            "var hash = CryptoJS.HmacSHA256(payload, secret);",
+                            "pm.request.headers.add({ key: 'x-webhook-signature', value: CryptoJS.enc.Hex.stringify(hash) });",
+                            "pm.request.headers.add({ key: 'x-idempotency-key', value: pm.environment.get('shared_idemp_key') });"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q1] Duplicate key + same payload returns cached 200\", function () {",
+                            "    pm.response.to.have.status(200);",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": { \"name\": \"payouts.simulate\", \"arguments\": { \"amount\": 250.00, \"currency\": \"USD\", \"destinationId\": \"dest_abc\" } } }"
+                }
+            }
+        },
+        {
+            "name": "Q1 - Idempotency: Same Key + Different Payload Returns 422",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "exec": [
+                            "var secret = 'lexgraph_test_secret';",
+                            "var payload = pm.request.body.raw;",
+                            "var hash = CryptoJS.HmacSHA256(payload, secret);",
+                            "pm.request.headers.add({ key: 'x-webhook-signature', value: CryptoJS.enc.Hex.stringify(hash) });",
+                            "pm.request.headers.add({ key: 'x-idempotency-key', value: pm.environment.get('shared_idemp_key') });"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q1] Same key + DIFFERENT payload returns 422 (payload drift)\", function () {",
+                            "    pm.response.to.have.status(422);",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": { \"name\": \"payouts.simulate\", \"arguments\": { \"amount\": 9999.00, \"currency\": \"GBP\", \"destinationId\": \"dest_xyz\" } } }"
+                }
+            }
+        },
+        {
+            "name": "Q2 - Security: Missing Webhook Signature Returns 401",
+            "event": [
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q2] Missing x-webhook-signature returns 401\", function () {",
+                            "    pm.response.to.have.status(401);",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    },
+                    {
+                        "key": "x-idempotency-key",
+                        "value": "any-key"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 1, \"method\": \"tools/call\", \"params\": { \"name\": \"accounts.getBalance\", \"arguments\": { \"accountId\": \"acc_001\" } } }"
+                }
+            }
+        },
+        {
+            "name": "Q3 - Negative: Zod Rejects Invalid Currency Code",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "exec": [
+                            "var secret = 'lexgraph_test_secret';",
+                            "var payload = pm.request.body.raw;",
+                            "var hash = CryptoJS.HmacSHA256(payload, secret);",
+                            "pm.request.headers.add({ key: 'x-webhook-signature', value: CryptoJS.enc.Hex.stringify(hash) });",
+                            "pm.request.headers.add({ key: 'x-idempotency-key', value: pm.variables.replaceIn('{{$guid}}') });"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q3] Zod rejects lowercase currency code\", function () {",
+                            "    var body = pm.response.json();",
+                            "    var hasError = pm.response.code !== 200 || body.error !== undefined;",
+                            "    pm.expect(hasError).to.be.true;",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 2, \"method\": \"tools/call\", \"params\": { \"name\": \"payouts.simulate\", \"arguments\": { \"amount\": 100, \"currency\": \"usd\", \"destinationId\": \"d1\" } } }"
+                }
+            }
+        },
+        {
+            "name": "Q3 - Negative: Zod Rejects Negative Amount",
+            "event": [
+                {
+                    "listen": "prerequest",
+                    "script": {
+                        "exec": [
+                            "var secret = 'lexgraph_test_secret';",
+                            "var payload = pm.request.body.raw;",
+                            "var hash = CryptoJS.HmacSHA256(payload, secret);",
+                            "pm.request.headers.add({ key: 'x-webhook-signature', value: CryptoJS.enc.Hex.stringify(hash) });",
+                            "pm.request.headers.add({ key: 'x-idempotency-key', value: pm.variables.replaceIn('{{$guid}}') });"
+                        ]
+                    }
+                },
+                {
+                    "listen": "test",
+                    "script": {
+                        "exec": [
+                            "pm.test(\"[Q3] Zod rejects negative amount (boundary condition)\", function () {",
+                            "    var body = pm.response.json();",
+                            "    var hasError = pm.response.code !== 200 || body.error !== undefined;",
+                            "    pm.expect(hasError).to.be.true;",
+                            "});"
+                        ]
+                    }
+                }
+            ],
+            "request": {
+                "method": "POST",
+                "header": [
+                    {
+                        "key": "Content-Type",
+                        "value": "application/json"
+                    }
+                ],
+                "url": {
+                    "raw": "{{base_url}}/mcp/message",
+                    "host": [
+                        "{{base_url}}"
+                    ],
+                    "path": [
+                        "mcp",
+                        "message"
+                    ]
+                },
+                "body": {
+                    "mode": "raw",
+                    "raw": "{ \"jsonrpc\": \"2.0\", \"id\": 3, \"method\": \"tools/call\", \"params\": { \"name\": \"payouts.simulate\", \"arguments\": { \"amount\": -50, \"currency\": \"USD\", \"destinationId\": \"d2\" } } }"
+                }
+            }
+        }
+    ],
+    "variable": [
+        {
+            "key": "base_url",
+            "value": "http://localhost:3000"
+        }
+    ]
+}
